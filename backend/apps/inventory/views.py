@@ -6,23 +6,20 @@ from django.db.models import F
 from backend.apps.catalog.models import Product
 from .models import Inventory
 from .serializers import InventorySerializer
-from backend.apps.accounts.permissions import IsStaffRole
+from backend.apps.accounts.permissions import IsStaffRole, IsAdminOrPreparateur
 
 
 class StaffInventoryListView(generics.ListAPIView):
-    """Liste paginée des stocks avec info produit (nom)."""
     permission_classes = [IsStaffRole]
     serializer_class = InventorySerializer
 
     def get_queryset(self):
-        # S'assure que chaque produit a une ligne d'inventaire
         Product.objects.filter(inventory__isnull=True).values_list('id', flat=True)
         qs = Inventory.objects.select_related('product').all().order_by('product__name')
         return qs
 
     def list(self, request, *args, **kwargs):
         resp = super().list(request, *args, **kwargs)
-        # Ajoute le nom du produit pour l'affichage staff
         for item in resp.data.get('results', resp.data if isinstance(resp.data, list) else []):
             try:
                 inv = Inventory.objects.select_related('product').get(product_id=item.get('product'))
@@ -34,10 +31,9 @@ class StaffInventoryListView(generics.ListAPIView):
 
 
 class StaffInventoryAdjustView(APIView):
-    permission_classes = [IsStaffRole]
+    permission_classes = [IsAdminOrPreparateur]
 
     def patch(self, request, product_id: int):
-        # Body attendu: {"delta": int}
         delta = int(request.data.get('delta', 0))
         product = get_object_or_404(Product, id=product_id)
         inv, _ = Inventory.objects.get_or_create(product=product)

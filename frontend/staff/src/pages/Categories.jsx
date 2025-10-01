@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../lib/api'
 
-// Page staff: catégories (création + mise à jour image URL/fichier)
 export default function Categories() {
   const [name, setName] = useState('')
   const [image, setImage] = useState('')
@@ -10,7 +9,8 @@ export default function Categories() {
     queryKey: ['staff-categories'],
     queryFn: async () => (await api.get('/api/catalog/categories')).data,
   })
-  const list = data || []
+  const raw = data
+  const list = (raw && Array.isArray(raw.results)) ? raw.results : (Array.isArray(raw) ? raw : [])
 
   const create = async () => {
     await api.post('/api/catalog/staff/categories', { name, image_url: image || undefined })
@@ -22,6 +22,18 @@ export default function Categories() {
     form.append('image', file)
     await api.post(`/api/catalog/staff/upload-category/${id}`, form)
     refetch()
+  }
+
+  const updateName = async (id, newName) => {
+    await api.patch(`/api/catalog/staff/categories/${id}/`, { name: newName })
+    refetch()
+  }
+
+  const remove = async (id) => {
+    if (confirm('Supprimer cette catégorie ?')) {
+      await api.delete(`/api/catalog/staff/categories/${id}/`)
+      refetch()
+    }
   }
 
   return (
@@ -43,13 +55,14 @@ export default function Categories() {
               {c.image_url ? <img src={c.image_url} alt="" className="w-full h-full object-cover"/> : <div className="w-full h-full flex items-center justify-center text-xs text-gray-400">(auto)</div>}
             </div>
             <div className="flex-1">
-              <div className="font-medium">{c.name}</div>
+              <input className="border p-1 w-full" value={c.name} onChange={e=>updateName(c.id, e.target.value)} />
               <div className="text-xs text-gray-500">#{c.id}</div>
             </div>
             <label className="text-xs cursor-pointer px-2 py-1 bg-gray-200 rounded">
               Importer image
               <input type="file" className="hidden" onChange={e=> e.target.files?.[0] && upload(c.id, e.target.files[0])} />
             </label>
+            <button className="text-xs px-2 py-1 bg-red-100 text-red-700 rounded" onClick={()=>remove(c.id)}>Supprimer</button>
           </div>
         ))}
         {list.length===0 && <div className="text-gray-500">Aucune catégorie</div>}

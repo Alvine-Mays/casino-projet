@@ -6,7 +6,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.db.models import Sum, Count
 from django.db.models.functions import TruncDate
-from backend.apps.accounts.permissions import IsStaffRole
+from backend.apps.accounts.permissions import IsStaffRole, IsAdminOrPreparateur, IsAdminOrCaissier
 from backend.apps.inventory.models import Inventory
 from backend.apps.catalog.models import Product
 from .models import Order, OrderItem
@@ -27,7 +27,7 @@ class StaffOrdersListView(ListAPIView):
 
 
 class StaffOrderPrepareView(APIView):
-    permission_classes = [permissions.IsAuthenticated, IsStaffRole]
+    permission_classes = [permissions.IsAuthenticated, IsAdminOrPreparateur]
 
     def patch(self, request, order_id: int):
         order = get_object_or_404(Order, id=order_id)
@@ -38,7 +38,7 @@ class StaffOrderPrepareView(APIView):
 
 
 class StaffOrderReadyView(APIView):
-    permission_classes = [permissions.IsAuthenticated, IsStaffRole]
+    permission_classes = [permissions.IsAuthenticated, IsAdminOrPreparateur]
 
     def patch(self, request, order_id: int):
         order = get_object_or_404(Order, id=order_id)
@@ -49,7 +49,7 @@ class StaffOrderReadyView(APIView):
 
 
 class StaffOrderHandoverView(APIView):
-    permission_classes = [permissions.IsAuthenticated, IsStaffRole]
+    permission_classes = [permissions.IsAuthenticated, IsAdminOrCaissier]
 
     def patch(self, request, order_id: int):
         order = get_object_or_404(Order, id=order_id)

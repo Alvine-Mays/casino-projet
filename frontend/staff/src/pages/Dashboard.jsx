@@ -1,20 +1,33 @@
 import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { api } from '../lib/api'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { api, getSession } from '../lib/api'
 import Scanner from '../components/Scanner'
 
 export default function Dashboard() {
   const [status, setStatus] = useState('PAID')
+  const qc = useQueryClient()
   const { data, refetch } = useQuery({
     queryKey: ['staff-orders', status],
     queryFn: async () => (await api.get(`/api/orders/staff/orders?status=${status}`)).data,
+    refetchOnWindowFocus: true,
   })
 
   useEffect(() => {
-    const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/staff/orders/')
-    ws.onmessage = () => refetch()
-    return () => ws.close()
+    let ws
+    try {
+      const sess = getSession();
+      const at = sess?.tokens?.access || '';
+      const qs = at ? `?token=${encodeURIComponent(at)}` : '';
+      ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/staff/orders/' + qs)
+      ws.onmessage = () => refetch()
+    } catch {}
+    return () => { try { ws && ws.close() } catch {} }
   }, [refetch])
+
+  const doAction = async (id, action) => {
+    await api.patch(`/api/orders/staff/orders/${id}/${action}`)
+    qc.invalidateQueries({ queryKey: ['staff-orders'] })
+  }
 
   return (
     <div>
@@ -30,8 +43,8 @@ export default function Dashboard() {
               <span>#{o.id}</span>
               <span className="text-sm">{o.status}</span>
               <div className="flex gap-2">
-                <button onClick={()=>api.patch(`/api/orders/staff/orders/${o.id}/prepare`).then(()=>location.reload())} className="px-2 py-1 bg-gray-200 rounded">Préparer</button>
-                <button onClick={()=>api.patch(`/api/orders/staff/orders/${o.id}/ready`).then(()=>location.reload())} className="px-2 py-1 bg-gray-200 rounded">Prête</button>
+                <button onClick={()=>doAction(o.id,'prepare')} className="px-2 py-1 bg-gray-200 rounded">Préparer</button>
+                <button onClick={()=>doAction(o.id,'ready')} className="px-2 py-1 bg-gray-200 rounded">Prête</button>
               </div>
             </div>
           </li>

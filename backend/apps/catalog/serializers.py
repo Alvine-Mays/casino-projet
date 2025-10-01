@@ -20,13 +20,26 @@ class ProductImageSerializer(serializers.ModelSerializer):
         fields = ['image_url']
 
 
+from backend.apps.inventory.models import Inventory
+
 class ProductSerializer(serializers.ModelSerializer):
     current_price = PriceSerializer(read_only=True)
     images = ProductImageSerializer(many=True, read_only=True)
+    qty_available = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
-        fields = ['id', 'name', 'slug', 'description', 'is_active', 'category', 'current_price', 'images']
+        fields = ['id', 'name', 'slug', 'description', 'is_active', 'is_perishable', 'category', 'current_price', 'qty_available', 'images']
+
+    def get_qty_available(self, obj):
+        inv = getattr(obj, 'inventory', None)
+        if inv:
+            return inv.qty_available
+        try:
+            inv = Inventory.objects.filter(product=obj).first()
+            return inv.qty_available if inv else 0
+        except Exception:
+            return 0
 
 
 class ReviewSerializer(serializers.ModelSerializer):

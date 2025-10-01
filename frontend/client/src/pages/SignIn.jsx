@@ -2,6 +2,7 @@ import { api } from '../lib/api'
 import { useState } from 'react'
 import { setTokens } from '../auth'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
+import GoogleButton from '../components/GoogleButton'
 
 export default function SignIn() {
   const [form, setForm] = useState({ username: '', password: '' })
@@ -14,12 +15,20 @@ export default function SignIn() {
     setTokens(res.data)
     nav(returnUrl)
   }
+  const onGoogle = async (credential) => {
+    const r = await api.post('/api/auth/google', { id_token: credential })
+    setTokens(r.data)
+    nav(returnUrl)
+  }
+  const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
   return (
     <div className="max-w-sm mx-auto space-y-3">
       <h1 className="text-2xl font-bold">Connexion</h1>
       <input className="border p-2 w-full" placeholder="Nom d'utilisateur" value={form.username} onChange={e=>setForm({...form, username:e.target.value})} />
       <input className="border p-2 w-full" type="password" placeholder="Mot de passe" value={form.password} onChange={e=>setForm({...form, password:e.target.value})} />
       <button className="btn-primary w-full" onClick={submit}>Se connecter</button>
+      <div className="text-center text-sm text-gray-600">ou</div>
+      <GoogleButton onCredential={onGoogle} clientId={clientId} />
       <div className="text-sm text-gray-600">Nouveau client ? <Link to={`/signup?returnUrl=${encodeURIComponent(returnUrl)}`} className="text-[#E30613]">Créer un compte</Link></div>
     </div>
   )

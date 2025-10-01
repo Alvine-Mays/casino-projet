@@ -4,6 +4,13 @@ from channels.generic.websocket import AsyncJsonWebsocketConsumer
 
 class StaffOrdersConsumer(AsyncJsonWebsocketConsumer):
     async def connect(self):
+        user = self.scope.get('user')
+        if not user or not getattr(user, 'is_authenticated', False):
+            await self.close(code=4401)
+            return
+        if getattr(user, 'role', None) not in ('preparateur','caissier','admin') and not getattr(user, 'is_staff', False):
+            await self.close(code=4403)
+            return
         await self.channel_layer.group_add('staff-orders', self.channel_name)
         await self.accept()
 

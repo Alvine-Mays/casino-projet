@@ -26,8 +26,9 @@ class Product(models.Model):
     category = models.ForeignKey(Category, on_delete=models.SET_NULL, null=True, related_name='products')
     name = models.CharField(max_length=255)
     slug = models.SlugField(max_length=280, unique=True)
-    description = models.TextField(blank=True)
+    description = models.TextField(blank=False, default='')
     is_active = models.BooleanField(default=True)
+    is_perishable = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def save(self, *args, **kwargs):

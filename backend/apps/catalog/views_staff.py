@@ -11,16 +11,13 @@ from django.core.files.storage import default_storage
 from rest_framework import status, generics
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from backend.apps.accounts.permissions import IsStaffRole
+from backend.apps.accounts.permissions import IsAdmin
 from .models import Category, Product, Price, ProductImage
 from .serializers import CategorySerializer, ProductSerializer
 
 
 class StaffCategoryCreateView(APIView):
-    """Création de catégorie (staff). Body: {name, parent_id?, image_url?}
-    image_url optionnel: si non fourni, une image par défaut peut être utilisée côté front.
-    """
-    permission_classes = [IsStaffRole]
+    permission_classes = [IsAdmin]
 
     def post(self, request):
         name = (request.data.get('name') or '').strip()
@@ -40,10 +37,7 @@ class StaffCategoryCreateView(APIView):
 
 
 class StaffProductCreateView(APIView):
-    """Création de produit (staff). Body: {name, category_id?, description?, price?}
-    Crée le prix courant si fourni.
-    """
-    permission_classes = [IsStaffRole]
+    permission_classes = [IsAdmin]
 
     @transaction.atomic
     def post(self, request):
@@ -51,21 +45,30 @@ class StaffProductCreateView(APIView):
         if not name:
             return Response({'detail': 'name requis'}, status=400)
         category_id = request.data.get('category_id')
-        description = request.data.get('description') or ''
+        description = (request.data.get('description') or '').strip()
+        if not description:
+            return Response({'detail': 'description requis'}, status=400)
+        is_perishable = str(request.data.get('is_perishable', '')).lower() in ('1','true','yes','on')
         price = request.data.get('price')
+        qty = request.data.get('qty')
         category = Category.objects.filter(id=category_id).first() if category_id else None
-        p = Product.objects.create(name=name, category=category, description=description, is_active=True)
+        p = Product.objects.create(name=name, category=category, description=description, is_perishable=is_perishable, is_active=True)
         if price is not None and str(price) != '':
             Price.objects.create(product=p, amount=Decimal(str(price)), is_current=True)
+        # initial qty via inventory adjust service
+        try:
+            if qty not in [None, '']:
+                from backend.apps.inventory.models import Inventory
+                inv, _ = Inventory.objects.get_or_create(product=p)
+                inv.qty_available = inv.qty_available + int(qty)
+                inv.save(update_fields=['qty_available'])
+        except Exception:
+            pass
         return Response(ProductSerializer(p).data, status=201)
 
 
 class StaffProductsImportView(APIView):
-    """Import de produits/prix depuis un fichier CSV/JSON (multipart "file") ou JSON direct ({items:[...]})
-    CSV attendu: colonnes name, category, price (optionnelles selon vos fichiers)
-    JSON attendu: {items:[{name, category, price}]}
-    """
-    permission_classes = [IsStaffRole]
+    permission_classes = [IsAdmin]
 
     @transaction.atomic
     def post(self, request):
@@ -125,10 +128,7 @@ class StaffProductsImportView(APIView):
 
 
 class StaffCategoryImageUploadView(APIView):
-    """Upload image de catégorie. POST multipart: file field "image".
-    Enregistre le fichier sous MEDIA/categories/<id>/<timestamp>.<ext> et met à jour image_url.
-    """
-    permission_classes = [IsStaffRole]
+    permission_classes = [IsAdmin]
 
     def post(self, request, category_id: int):
         cat = Category.objects.filter(id=category_id).first()
@@ -148,10 +148,7 @@ class StaffCategoryImageUploadView(APIView):
 
 
 class StaffProductImageUploadView(APIView):
-    """Upload image de produit. POST multipart: file field "image".
-    Crée un ProductImage avec image_url pointant vers MEDIA.
-    """
-    permission_classes = [IsStaffRole]
+    permission_classes = [IsAdmin]
 
     def post(self, request, product_id: int):
         prod = Product.objects.filter(id=product_id).first()

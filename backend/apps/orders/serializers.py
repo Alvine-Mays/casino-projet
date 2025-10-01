@@ -59,16 +59,29 @@ class OrderItemSerializer(serializers.ModelSerializer):
 
 class OrderSerializer(serializers.ModelSerializer):
     items = OrderItemSerializer(many=True, read_only=True)
+    status_label = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
         fields = [
-            'id', 'status', 'total_amount', 'currency',
+            'id', 'status', 'status_label', 'total_amount', 'currency',
             'contact_name', 'contact_phone', 'contact_email',
             'pickup_date', 'pickup_start', 'pickup_end', 'items',
             'created_at', 'updated_at'
         ]
         read_only_fields = ['status', 'total_amount', 'currency', 'created_at', 'updated_at']
+
+    def get_status_label(self, obj):
+        mapping = {
+            obj.Status.CREATED: 'Créée',
+            obj.Status.PAID: 'Payée',
+            obj.Status.IN_PREPARATION: 'En préparation',
+            obj.Status.READY_FOR_PICKUP: 'Prête à être récupérée',
+            obj.Status.PICKED_UP: 'Déjà récupérée',
+            obj.Status.CANCELLED_NOT_COLLECTED: 'Annulée - non retirée',
+            obj.Status.CLOSED: 'Clôturée',
+        }
+        return mapping.get(obj.status, obj.status)
 
 
 class CreateOrderSerializer(serializers.Serializer):

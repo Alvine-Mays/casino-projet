@@ -1,158 +1,169 @@
-# Casino E-commerce — Intégration Front (Vite) ↔ Back (Django)
-
-Ce document décrit la configuration d’intégration entre le frontend (Vite/React) et le backend (Django), ainsi que les tests rapides pour valider la connectivité en développement.
+# Casino E-commerce — Front (Vite) ↔ Back (Django)
 
 ## Aperçu
 - Backend: Django — http://127.0.0.1:8000 (dev)
 - Frontend client (Vite): http://127.0.0.1:5173
 - Frontend staff (Vite): http://127.0.0.1:5174
-- Endpoint de santé: `GET /api/health/` → `{ "status": "ok" }`
+- Santé: `GET /api/health/` → `{ "status": "ok" }`
 
 ## Variables d’environnement
-### Backend (.env à la racine du repo)
-Voir `./.env.example` (copiez-le en `.env`). Principales variables:
-- `DEBUG`: Active le mode debug en dev (True/False).
-- `SECRET_KEY`: Clé secrète Django (mettez une vraie valeur en prod).
-- `ALLOWED_HOSTS`: Hôtes autorisés (ex: `localhost,127.0.0.1`).
-- `DB_ENGINE`: `sqlite3` par défaut en dev/tests (simple et sans dépendance).
-- `SQLITE_NAME` (optionnel): chemin du fichier SQLite (par défaut `./db.sqlite3`).
-- `CORS_ALLOW_ALL`: `0` en dev pour restreindre aux origines listées.
-- `CORS_ALLOWED_ORIGINS`: 
-  `http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174`
-- `CSRF_TRUSTED_ORIGINS`: mêmes origines que ci-dessus.
-- `CORS_ALLOW_CREDENTIALS`: `1` pour autoriser l’envoi de cookies/headers cross-origin.
-- `CLIENT_URL`: origine du client (utile pour certains liens sortants).
+### Backend
+Voir `backend/.env.sample` et copiez en `.env`.
+
+Principales variables:
+- `DEBUG`
+- `SECRET_KEY`
+- `ALLOWED_HOSTS`
+- `JWT_ACCESS_MINUTES=15`
+- `JWT_REFRESH_DAYS=7`
+- `CORS_ALLOW_ALL` ou `CORS_ALLOWED_ORIGINS`
+- `CSRF_TRUSTED_ORIGINS`
+- `DB_ENGINE=sqlite3` (dev)
+- `SQLITE_NAME`
 
 ### Frontend (Vite)
 - `frontend/client/.env.development` → `VITE_API_URL=http://127.0.0.1:8000`
 - `frontend/staff/.env.development` → `VITE_API_URL=http://127.0.0.1:8000`
 
-Ces valeurs sont lues par le client HTTP centralisé (`src/lib/api.js`) via `import.meta.env.VITE_API_URL`.
-
 ## Installation rapide
 ### Backend
-1) Créez le fichier `.env` à partir de `.env.example` (SQLite par défaut):
 ```
-cp .env.example .env
-```
-2) Installez les dépendances Python minimales (exemple pip):
-```
-pip install django djangorestframework djangorestframework-simplejwt django-cors-headers django-filter channels channels-redis python-json-logger redis celery
-```
-3) Appliquez les migrations et lancez le serveur (ASGI, Channels):
-```
-python manage.py makemigrations
+pip install django djangorestframework djangorestframework-simplejwt django-cors-headers django-filter channels channels-redis python-json-logger redis celery requests pandas openpyxl
 python manage.py migrate
-
-# Dév simple:
 python manage.py runserver 127.0.0.1:8000
-# Prod (exemple): daphne -b 0.0.0.0 -p 8000 backend.config.asgi:application
 ```
 
-### Frontend client (Vite)
+### Frontend client
 ```
 cd frontend/client
-cp .env.example .env.development  # si besoin
 npm install
-npm run dev  # http://127.0.0.1:5173
+npm run dev
 ```
 
-### Frontend staff (Vite)
+### Frontend staff
 ```
 cd frontend/staff
-cp .env.example .env.development  # si besoin
 npm install
-npm run dev  # http://127.0.0.1:5174
+npm run dev
 ```
 
-## Tests
-### Test unitaire backend (endpoint de santé)
-```
-python manage.py test tests.test_health
-```
-Attendu: statut 200 et `{ "status": "ok" }`.
+## Authentification Staff (JWT)
+Endpoints:
+- `POST /api/auth/login` → `{ access, refresh, user }`
+- `POST /api/auth/refresh` → `{ access }`
+- `POST /api/auth/logout` → 204 + blacklist du refresh
+- `GET  /api/auth/me` → utilisateur courant avec `must_change_password`
+- `PATCH /api/auth/change-password` → change le mot de passe; enlève `must_change_password`
+- `POST /api/auth/password-reset/request` → body: `{identifier}` (email/username), toujours 200
+- `POST /api/auth/password-reset/confirm` → body: `{token,new_password}`
+- `POST /api/auth/google` → body: `{id_token}` (Google One Tap), crée/connexion client
 
-### Smoke test d’intégration (frontend → backend)
-Depuis `frontend/client` (le backend doit être démarré sur `VITE_API_URL`):
-```
-npm run test:integration
-```
-Le script lit `VITE_API_URL` et effectue un `GET ${VITE_API_URL}/api/health/`.
+Par défaut, un compte administrateur est créé au migrate:
+- username: `admin`
+- password: `admin`
+- role: `admin`
+- must_change_password: `true`
 
-## Détails techniques
-- CORS/CSRF: configurés pour accepter les origines Vite 5173/5174 et autoriser `withCredentials`.
-- Client HTTP centralisé: `frontend/*/src/lib/api.js` (Axios), utilise `VITE_API_URL`.
-- Auth côté client: intercepteurs sur le client central pour injecter le Bearer token et rediriger sur 401.
-- Endpoint de santé: `backend/config/urls.py` → `api/health/`.
+## RBAC
+Rôles: `preparateur`, `caissier`, `admin`.
+- Commandes: préparateur (préparation/ready), caissier (remise). Admin a tous les droits.
+- Produits/Catégories: lecture staff; création/modification/suppression admin.
+- Stock: lecture staff; ajustements admin/préparateur.
+- Utilisateurs: admin.
+- Analytics: staff.
 
-## Journalisation (logs)
-- Format JSON via `python-json-logger` (stdout): niveau INFO par défaut.
-- Corrélation: `RequestIdMiddleware` ajoute/retourne `X-Request-ID`.
-- Traçabilité requêtes: `RequestLoggingMiddleware` journalise méthode, chemin, statut, durée, user et IP (`logger` "request").
-- Configuration: voir `config/settings/base.py` (section LOGGING) et `config/middleware.py`.
+Permissions cibles: voir `backend/apps/accounts/permissions.py`.
 
-## Staff — Dashboard par sections
-- Navigation côté staff: `/orders`, `/products`, `/inventory`, `/categories`, `/users`.
-- Commandes: page existante (préparer/prête) avec rafraîchissement via WebSocket.
-- Produits: liste + recherche; création via `POST /api/catalog/staff/products`.
-- Stocks: liste `/api/inventory/staff/inventory` + ajustements via PATCH `/api/inventory/staff/inventory/<product_id>`.
-- Catégories: liste + création via `POST /api/catalog/staff/categories` (image_url optionnelle). Si aucune image, le front affiche un visuel par défaut.
-- Import: `/api/catalog/staff/import` (CSV/JSON/Excel) pour importer des produits/prix en masse (colonnes name, category, price).
-- Utilisateurs: liste + recherche via `/api/auth/staff/users`.
+## Comptes Staff (admin)
+- `POST /api/accounts/admin/users` → créer un utilisateur staff
+- `GET  /api/accounts/admin/users` → liste filtrable/paginée
+- `PATCH /api/accounts/admin/users/:id` → changer rôle, activer/désactiver, réinitialiser mot de passe (champ `password`), force `must_change_password=true`.
 
-Accès: nécessite un utilisateur staff (voir `accounts.permissions.IsStaffRole`).
+## Erreurs unifiées
+Réponses d’erreur:
+```
+{
+  "status": <http status>,
+  "code": "<ERR_CODE>",
+  "message": "texte court",
+  "details": { champ: [messages] },
+  "request_id": "uuid"
+}
+```
+Handler: `backend/config/exceptions.py`. Le `request_id` est propagé via l’en-tête `X-Request-ID`.
 
-## Paiements: CinetPay + MTN Mobile Money (CG)
-- Provider par défaut: `PAYMENT_PROVIDER=cinetpay` (ou `mtn_momo` pour MTN).
-- MTN MoMo (mode maquette si non configuré): variables d’environnement à définir pour activer l’appel réel:
-  - `MTN_MOMO_BASE_URL` (ex: `https://sandbox.momodeveloper.mtn.com`)
-  - `MTN_MOMO_SUBSCRIPTION_KEY`
-  - `MTN_MOMO_API_USER`
-  - `MTN_MOMO_API_KEY`
-  - `MTN_MOMO_TARGET_ENV` (sandbox|production)
-  - `MTN_MOMO_CURRENCY` (par défaut XAF)
+## Staff — Navigation
+- Login: `/login`
+- Changement de mot de passe forcé: `/force-password-change`
+- Sections protégées: `/orders`, `/products`, `/inventory`, `/categories`, `/users`, `/analytics`
+- Le menu s’adapte au rôle.
 
-## SMS (MTN)
-- Provider: MTN (mode maquette si variables absentes).
-- Variables d’environnement:
-  - `MTN_SMS_BASE_URL` (ex: `https://api.mtn.com/sms`)
-  - `MTN_SMS_API_KEY` (ou `MTN_SMS_SUBSCRIPTION_KEY`)
-  - `MTN_SMS_SENDER` (SenderID/shortcode; défaut `GCShop`)
-- Implémentation: voir `backend/apps/notifications/sms.py`.
+## Endpoints Staff clés
+- Commandes: `/api/orders/staff/orders` (+ actions `prepare`, `ready`, `handover`)
+- Inventaire: `/api/inventory/staff/inventory`, `PATCH /api/inventory/staff/inventory/:product_id`
+- Catalogue: `/api/catalog/categories`, `/api/catalog/products`; staff: `/api/catalog/staff/*`
+  - CRUD admin: `GET/POST/PUT/PATCH/DELETE /api/catalog/staff/products/` et `/api/catalog/staff/products/:id/` (trailing slash)
+  - CRUD admin: `GET/POST/PUT/PATCH/DELETE /api/catalog/staff/categories/` et `/api/catalog/staff/categories/:id/`
+  - Import/Upload conservés: `/api/catalog/staff/import`, `/api/catalog/staff/upload-*`
+- Analytics: `/api/orders/staff/stats/*`
+- WebSocket staff: `ws://<host>/ws/staff/orders/?token=<access>` (JWT requis)
 
-## Déploiement (production)
-### Pré-requis
-- Redis (Channels + Celery): `REDIS_URL`
-- Base de données (SQLite par défaut; MySQL possible)
-- Reverse proxy (Nginx) en frontal
+## Authentification Google (client)
 
-### Étapes
-1) Copier `.env` et mettre `DEBUG=False`, configurer `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `CORS_ALLOWED_ORIGINS`.
-2) Activer la sécurité: `SECURE_SSL_REDIRECT=1`, `SESSION_COOKIE_SECURE=1`, `CSRF_COOKIE_SECURE=1`, HSTS si HTTPS.
-3) Installer deps, migrer, collecter statiques:
+Principe: le frontend client récupère un id_token via Google Identity Services (One Tap/bouton), l’envoie à `POST /api/auth/google`, le backend vérifie le token côté Google et retourne `{ access, refresh, user }`. Si le compte n’existe pas, il est créé automatiquement en rôle `client`.
+
+Important: l’auth Google est réservée aux comptes client. Les comptes staff (préparateur/caissier/admin) doivent être créés par l’admin et se connecter par mot de passe.
+
+Étapes d’intégration
+1) Créer un Client ID Google
+- Allez sur https://console.cloud.google.com/
+- Créez un projet (ou sélectionnez-en un)
+- Configurez l’écran de consentement (type Externe), scopes par défaut (email, profile, openid)
+- Créez des identifiants → ID client OAuth 2.0 → “Application Web”
+- Authorized JavaScript origins (dev):
+  - `http://localhost:5173`
+  - `http://127.0.0.1:5173`
+- Authorized JavaScript origins (prod):
+  - `https://votre-domaine-client`
+- Note: pour One Tap / bouton “Google Identity Services”, les redirect URIs ne sont pas nécessaires (flow ID token côté front).
+
+2) Configurer les variables d’env
+- Backend (`backend/.env`):
 ```
-pip install -r requirements.txt  # ou pip install ... (liste ci-dessus)
-python manage.py migrate
-python manage.py collectstatic --noinput
+GOOGLE_CLIENT_ID=<votre_client_id_web>
 ```
-4) Lancer l’ASGI (Channels) avec daphne/uvicorn + superviser (systemd):
+- Frontend client (`frontend/client/.env.development`):
 ```
-daphne -b 0.0.0.0 -p 8000 backend.config.asgi:application
-```
-5) Lancer Celery worker + beat:
-```
-celery -A backend.config.celery worker -l info
-celery -A backend.config.celery beat -l info
-```
-6) Construire les frontends et servir avec Nginx:
-```
-cd frontend/client && npm ci && npm run build
-cd ../staff && npm ci && npm run build
+VITE_API_URL=http://127.0.0.1:8000
+VITE_GOOGLE_CLIENT_ID=<votre_client_id_web>
 ```
 
-## Dépannage
-- Erreurs CORS: vérifiez `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS` et `withCredentials`.
-- 401/403: en dev, assurez-vous que les tokens sont présents ou testez une route publique.
-- Échec du smoke test: assurez-vous que le backend est démarré sur `VITE_API_URL`.
+3) Frontend client
+- Le bouton Google est déjà intégré sur `SignIn` et `SignUp` via Google Identity Services (script `gsi/client`).
+- À la réception du credential (`id_token`), le front appelle `POST /api/auth/google` et applique les tokens retournés.
+
+4) Backend
+- Endpoint: `POST /api/auth/google` body `{ id_token }`
+- Vérification du token via `https://oauth2.googleapis.com/tokeninfo` (vérifie aussi l’audience si `GOOGLE_CLIENT_ID` est défini)
+- Réponse: `{ access, refresh, user }`
+
+5) Sécurité & bonnes pratiques
+- Restreignez “Authorized JavaScript origins” aux domaines de confiance (dev + prod)
+- Définissez `GOOGLE_CLIENT_ID` côté backend pour vérifier l’audience (aud)
+- Staff: ne pas autoriser Google pour les comptes staff (provisionnement admin uniquement)
+- Pour trafic élevé, vous pouvez migrer vers une vérification JWT locale des `id_token` en récupérant les clés publiques Google (JWKS) — `tokeninfo` reste suffisant pour un trafic modéré
+
+6) Dépannage
+- “Origin not allowed” → vérifiez les “Authorized JavaScript origins” (dev/prod)
+- “id_token invalid” → vérifiez que c’est un token Google récent et que l’aud correspond au client id
+- CORS/401 → vérifiez `CORS_ALLOWED_ORIGINS` et `VITE_API_URL`
+
+7) Test rapide (dev)
+- Backend: `python manage.py runserver 127.0.0.1:8000`
+- Front client: `npm run dev` (http://127.0.0.1:5173)
+- Ouvrez /signin → cliquez sur le bouton Google → connexion réussie et redirection
+
+## Déploiement
+Voir section déploiement existante. Lancer l’ASGI (Channels) et Celery si nécessaire.
 
 

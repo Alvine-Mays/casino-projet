@@ -2,6 +2,7 @@ import { api } from '../lib/api'
 import { useState } from 'react'
 import { setTokens } from '../auth'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
+import GoogleButton from '../components/GoogleButton'
 
 export default function SignUp() {
   const [form, setForm] = useState({ username: '', email: '', phone: '', password: '' })
@@ -31,6 +32,13 @@ export default function SignUp() {
       setError(msg)
     }
   }
+  const onGoogle = async (credential) => {
+    const r = await api.post('/api/auth/google', { id_token: credential })
+    setTokens(r.data)
+    nav(returnUrl)
+  }
+  const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
+
   return (
     <div className="max-w-sm mx-auto space-y-3">
       <h1 className="text-2xl font-bold">Créer un compte</h1>
@@ -40,6 +48,8 @@ export default function SignUp() {
       <input className="border p-2 w-full" type="password" placeholder="Mot de passe" value={form.password} onChange={e=>setForm({...form, password:e.target.value})} />
       {error && <div className="text-red-600 text-sm">{error}</div>}
       <button className="btn-primary w-full" onClick={submit}>Créer mon compte</button>
+      <div className="text-center text-sm text-gray-600">ou</div>
+      <GoogleButton onCredential={onGoogle} clientId={clientId} />
       <div className="text-sm text-gray-600">Déjà un compte ? <Link to={`/signin?returnUrl=${encodeURIComponent(returnUrl)}`} className="text-[#E30613]">Se connecter</Link></div>
     </div>
   )
