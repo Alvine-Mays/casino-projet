@@ -5,4 +5,5 @@ __pycache__/
 venv
 venv_backend/
 node_modules/
-db.sqlite3
+db.sqlite3 
+media/
